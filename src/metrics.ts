@@ -161,9 +161,31 @@ export function getStats() {
  * settlement details into the metrics row the route handler stored as "metricsRowId".
  */
 export async function settlementMetricsMiddleware(c: any, next: () => Promise<void>) {
+  const started = Date.now();
   await next();
   const rowId = c.get("metricsRowId") as number | undefined;
-  if (!rowId) return;
+  if (!rowId) {
+    // Unpaid POST /pay/:tool is rejected with 402 by the payment middleware before the
+    // route handler runs, so those attempts never reached logCall. Record them here.
+    // GET probes (Bazaar/crawler discovery) are not logged.
+    if (c.req.method === "POST" && c.res.status === 402) {
+      const name = String(c.req.path || "").replace(/^.*\/pay\//, "").replace(/\/$/, "");
+      if (/^[A-Za-z0-9_]+$/.test(name)) {
+        try {
+          logCall({
+            tool: name,
+            transport: "pay",
+            success: false,
+            durationMs: Date.now() - started,
+            error: "payment required",
+          });
+        } catch (err: any) {
+          console.error("metrics payment-required log failed:", err?.message ?? err);
+        }
+      }
+    }
+    return;
+  }
   try {
     const payment = decodePaymentResponseHeader(paymentResponseHeaderFrom(c.res.headers));
     if (c.res.status < 400 && payment) {
