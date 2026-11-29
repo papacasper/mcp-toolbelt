@@ -1,6 +1,12 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
+/**
+ * The only loopback origin the fetch guard may allow, and only when the
+ * configured X402_FACILITATOR_URL origin is exactly this value.
+ */
+export const ALLOWED_FACILITATOR_ORIGIN = "http://127.0.0.1:3459";
+
 function isPrivateIPv4(ip: string): boolean {
   const parts = ip.split(".").map(Number);
   if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
@@ -62,6 +68,29 @@ export async function assertPublicHost(hostname: string): Promise<void> {
   }
 }
 
+function originOf(urlStr: string): string | null {
+  try {
+    return new URL(urlStr).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns the allowed facilitator origin if and only if `facilitatorUrl`'s
+ * origin is exactly http://127.0.0.1:3459. Any other configured URL
+ * (including other loopback ports) yields null, so the guard stays closed.
+ */
+export function allowedFacilitatorOrigin(facilitatorUrl: string | undefined): string | null {
+  const origin = facilitatorUrl ? originOf(facilitatorUrl) : null;
+  return origin === ALLOWED_FACILITATOR_ORIGIN ? origin : null;
+}
+
+function isAllowedFacilitatorRequest(urlStr: string, allowedOrigin: string | null): boolean {
+  if (!allowedOrigin) return false;
+  return originOf(urlStr) === allowedOrigin;
+}
+
 const MAX_REDIRECTS = 10;
 
 /**
@@ -73,8 +102,16 @@ const MAX_REDIRECTS = 10;
  * followed manually here, one hop at a time, validating the target host of
  * every hop before connecting — otherwise a public URL could 302 to an
  * internal address and bypass the initial-host check entirely.
+ *
+ * The only exception is requests whose origin exactly equals the origin of
+ * X402_FACILITATOR_URL, and only when that origin is http://127.0.0.1:3459.
+ * Redirect hops are checked the same way, so an allowed first hop cannot
+ * follow a redirect to another private address.
  */
-export function installFetchGuard(): void {
+export function installFetchGuard(
+  facilitatorUrl: string | undefined = process.env.X402_FACILITATOR_URL,
+): void {
+  const allowedOrigin = allowedFacilitatorOrigin(facilitatorUrl);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: any, init?: any) => {
     const isRequestObj = typeof Request !== "undefined" && input instanceof Request;
@@ -90,7 +127,9 @@ export function installFetchGuard(): void {
     const wantsFollow = (baseInit.redirect ?? "follow") === "follow";
 
     let currentUrl = urlStr;
-    await assertPublicHost(new URL(currentUrl).hostname);
+    if (!isAllowedFacilitatorRequest(currentUrl, allowedOrigin)) {
+      await assertPublicHost(new URL(currentUrl).hostname);
+    }
 
     if (!wantsFollow) {
       return originalFetch(currentUrl, baseInit);
@@ -102,7 +141,9 @@ export function installFetchGuard(): void {
     while (res.status >= 300 && res.status < 400 && res.headers.get("location") && hops < MAX_REDIRECTS) {
       const location = res.headers.get("location")!;
       const nextUrl = new URL(location, currentUrl).toString();
-      await assertPublicHost(new URL(nextUrl).hostname);
+      if (!isAllowedFacilitatorRequest(nextUrl, allowedOrigin)) {
+        await assertPublicHost(new URL(nextUrl).hostname);
+      }
       currentUrl = nextUrl;
       hops++;
 
