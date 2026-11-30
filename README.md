@@ -5,18 +5,20 @@ security, WHOIS, mail, AI-readiness, rendering, validation, and conversion tools
 is paid one of two ways:
 
 [![MCP Toolbelt - Listed on Claude AI Directory](https://www.claudeai.directory/badge/mcp-toolbelt)](https://www.claudeai.directory/launches/mcp-toolbelt)
+[![mcp-toolbelt MCP connector](https://glama.ai/mcp/connectors/com.papacasper/mcp-toolbelt/badges/score.svg)](https://glama.ai/mcp/connectors/com.papacasper/mcp-toolbelt)
 
 ## Payment options
 
-1. **x402 pay-per-call** - USDC on Base, no account or API key needed. An unpaid call returns
-   HTTP 402 with the x402 payment requirements.
-2. **Card-paid API key** (via Polar) - send `Authorization: Bearer mcptb_...` (or `x-api-key: mcptb_...`).
+1. **Card-paid API key** (via Polar) - for Claude, Cursor, and any MCP client that can send a header.
+   Send `Authorization: Bearer mcptb_...` (or `x-api-key: mcptb_...`).
    Each call uses its normal price in credits (cheap tools 1 credit, `domain_report` 25).
    - Starter: $9/month, 2,000 credits - https://buy.polar.sh/polar_cl_ohAX5VD8UYJGDHAjfP8Y5jowuK2nRQu0jb2XU3c9PBm
    - Pro: $29/month, 10,000 credits - https://buy.polar.sh/polar_cl_NSE3CdNGwKv97h1v4Koj5mQqMt0ow8CR8oJdR19py6p
 
    The key is emailed right after checkout. When a key runs out of credits or its subscription
    ends, calls fall back to x402. Docs: https://papacasper.com/mcp-docs#api-key
+2. **x402 pay-per-call** - USDC on Base, no account or API key needed. An unpaid call returns
+   HTTP 402 with the x402 payment requirements.
 
 ## Discovery documents
 
