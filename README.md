@@ -12,8 +12,12 @@ is paid one of two ways:
 1. **Card-paid API key** (via Polar) - for Claude, Cursor, and any MCP client that can send a header.
    Send `Authorization: Bearer mcptb_...` (or `x-api-key: mcptb_...`).
    Each call uses its normal price in credits (cheap tools 1 credit, `domain_report` 25).
-   - Starter: $9/month, 2,000 credits - https://buy.polar.sh/polar_cl_ohAX5VD8UYJGDHAjfP8Y5jowuK2nRQu0jb2XU3c9PBm
-   - Pro: $29/month, 10,000 credits - https://buy.polar.sh/polar_cl_NSE3CdNGwKv97h1v4Koj5mQqMt0ow8CR8oJdR19py6p
+   - $5/month, 1,000 credits - https://buy.polar.sh/polar_cl_nunCVJluXu1grv4h2pt5NB1Derzkdiw6s3qYU3iS1Ae
+   - $10/month, 2,200 credits - https://buy.polar.sh/polar_cl_oyA1KU8zYS8atnmoKtZTbhUZbuAt4zcauOmUc07NXBZ
+   - $15/month, 3,500 credits - https://buy.polar.sh/polar_cl_uJQLZgUQxMloe4NbK5UqgGAdGkF7pEN4JRxKZ0WYAOl
+   - $20/month, 5,000 credits - https://buy.polar.sh/polar_cl_R3x91fcShKWDRdbqMii4ojJjap8ANfRZG3xIw38poeh
+   - $25/month, 7,000 credits - https://buy.polar.sh/polar_cl_G388deH07nYgqR78jdNgh9wEVm74xNf5VgaQI05abPc
+   - $30/month, 10,000 credits - https://buy.polar.sh/polar_cl_K7EQzxExXXKxuiG8vKs3sHMeEXBVMtIaKqRUj2l622q
 
    The key is emailed right after checkout. When a key runs out of credits or its subscription
    ends, calls fall back to x402. Docs: https://papacasper.com/mcp-docs#api-key

@@ -14,20 +14,35 @@ export const APIKEYS_DB_PATH =
   process.env.APIKEYS_DB_PATH ?? "/var/www/papacasper.com/mcp/apikeys.db";
 
 export const PLANS: Record<string, { name: string; credits: number; priceUsd: number }> = {
+  // Retired $9/$29 plans kept so any existing keys (including the owner comp key on pro) keep working.
   starter: { name: "Starter", credits: 2000, priceUsd: 9 },
   pro: { name: "Pro", credits: 10000, priceUsd: 29 },
   test: { name: "Test", credits: 20, priceUsd: 0 },
+  p5: { name: "$5", credits: 1000, priceUsd: 5 },
+  p10: { name: "$10", credits: 2200, priceUsd: 10 },
+  p15: { name: "$15", credits: 3500, priceUsd: 15 },
+  p20: { name: "$20", credits: 5000, priceUsd: 20 },
+  p25: { name: "$25", credits: 7000, priceUsd: 25 },
+  p30: { name: "$30", credits: 10000, priceUsd: 30 },
 };
 
-// Polar product IDs -> plan
+// Polar product IDs -> plan. Retired Starter/Pro product IDs are omitted (no active subscribers).
 export const PRODUCT_PLANS: Record<string, string> = {
-  "5d63e6ba-afd2-411e-976a-84355911210a": "starter",
-  "a7f9d1e7-90a2-4065-83a3-6fd22be0dddb": "pro",
+  "8a874e63-4348-43da-8862-43f5b4e7e00e": "p5",
+  "d938cc3f-a667-464e-b0f4-3743e9fccc59": "p10",
+  "bc692f0f-b51e-453b-a436-488fa5b470e0": "p15",
+  "4e578163-86aa-4191-8439-0ea95e521aa9": "p20",
+  "0e6a1395-4abe-4d8a-8374-621ed7073f54": "p25",
+  "17cc582f-a246-4135-b9e9-2e78faabae99": "p30",
 };
 
 export const CHECKOUT_LINKS = {
-  starter: "https://buy.polar.sh/polar_cl_ohAX5VD8UYJGDHAjfP8Y5jowuK2nRQu0jb2XU3c9PBm",
-  pro: "https://buy.polar.sh/polar_cl_NSE3CdNGwKv97h1v4Koj5mQqMt0ow8CR8oJdR19py6p",
+  p5: "https://buy.polar.sh/polar_cl_nunCVJluXu1grv4h2pt5NB1Derzkdiw6s3qYU3iS1Ae",
+  p10: "https://buy.polar.sh/polar_cl_oyA1KU8zYS8atnmoKtZTbhUZbuAt4zcauOmUc07NXBZ",
+  p15: "https://buy.polar.sh/polar_cl_uJQLZgUQxMloe4NbK5UqgGAdGkF7pEN4JRxKZ0WYAOl",
+  p20: "https://buy.polar.sh/polar_cl_R3x91fcShKWDRdbqMii4ojJjap8ANfRZG3xIw38poeh",
+  p25: "https://buy.polar.sh/polar_cl_G388deH07nYgqR78jdNgh9wEVm74xNf5VgaQI05abPc",
+  p30: "https://buy.polar.sh/polar_cl_K7EQzxExXXKxuiG8vKs3sHMeEXBVMtIaKqRUj2l622q",
 };
 
 // Retention: key records for ended subscriptions are deleted this many days after revocation.
