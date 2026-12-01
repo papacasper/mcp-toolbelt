@@ -137,6 +137,7 @@ async function runWithKey(c: any, key: string, name: string, args: any) {
   } catch (err: any) {
     refundKey(charge.row.id, credits);
     c.header("X-API-Credits-Remaining", String(charge.remaining + credits));
+    c.header("X-API-Credits-Charged", "0");
     logCall({ tool: name, transport: "key" as any, success: false, durationMs: Date.now() - started, error: err?.message ?? String(err) });
     return { ok: true as const, error: err?.message ?? String(err) };
   }
