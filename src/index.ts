@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { paymentMiddlewareFromConfig } from "@x402/hono";
+import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { HTTPFacilitatorClient } from "@x402/core/http";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { tools } from "./tools";
 import { toolMeta, assertToolMeta } from "./tools/annotations";
-import { logCall, decodePaymentResponseHeader, getStats, paymentResponseHeaderFrom, settlementMetricsMiddleware } from "./metrics";
+import { logCall, decodePaymentResponseHeader, getStats, paymentResponseHeaderFrom, settlementMetricsMiddleware, attachX402PaymentHooks } from "./metrics";
 import { dashboardHtml } from "./dashboard";
 import { installFetchGuard } from "./tools/ssrf-guard";
 import { readStoredFile } from "./tools/files";
@@ -197,9 +197,13 @@ if (X402_PAY_TO) {
     return c.json(r.output);
   });
 
+  const x402Server = new x402ResourceServer(new HTTPFacilitatorClient({ url: X402_FACILITATOR_URL }));
+  x402Server.register(X402_NETWORK as any, new ExactEvmScheme());
+  attachX402PaymentHooks(x402Server);
+
   app.use(
     "/pay/*",
-    paymentMiddlewareFromConfig(
+    paymentMiddleware(
       {
         ...perToolRoutes,
         "/pay/*": {
@@ -211,8 +215,7 @@ if (X402_PAY_TO) {
           },
         },
       },
-      new HTTPFacilitatorClient({ url: X402_FACILITATOR_URL }),
-      [{ network: X402_NETWORK as any, server: new ExactEvmScheme() }]
+      x402Server
     )
   );
 

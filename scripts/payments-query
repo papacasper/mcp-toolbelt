@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Query the Toolbelt x402 payment log (metrics.db / x402_payments)."""
+from __future__ import annotations
+
+import argparse
+import os
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+CST = ZoneInfo("America/Chicago")
+DEFAULT_DB = Path("/var/www/papacasper.com/mcp/metrics.db")
+
+
+def parse_when(value: str) -> int:
+    """Return unix milliseconds for a date or datetime (interpreted in America/Chicago if naive)."""
+    raw = value.strip()
+    if raw.isdigit():
+        n = int(raw)
+        return n if n > 10_000_000_000 else n * 1000
+    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
+        try:
+            dt = datetime.strptime(raw, fmt)
+            if fmt == "%Y-%m-%d" and "to" in (parse_when.role if hasattr(parse_when, "role") else ""):
+                pass
+            dt = dt.replace(tzinfo=CST)
+            return int(dt.timestamp() * 1000)
+        except ValueError:
+            continue
+    raise SystemExit(f"Cannot parse time {value!r}. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM (America/Chicago).")
+
+
+def end_of_day(ms: int, original: str) -> int:
+    if len(original.strip()) == 10 and original.strip()[4] == "-":
+        # inclusive end date
+        return ms + 24 * 60 * 60 * 1000 - 1
+    return ms
+
+
+def fmt_ts(ms: int | None) -> str:
+    if not ms:
+        return ""
+    dt = datetime.fromtimestamp(ms / 1000, tz=timezone.utc).astimezone(CST)
+    return dt.strftime("%Y-%m-%d %H:%M:%S CST")
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(
+        description="Search x402 payment attempts in metrics.db (x402_payments / v_x402_payments)."
+    )
+    p.add_argument("--db", default=os.environ.get("METRICS_DB_PATH", str(DEFAULT_DB)), help="Path to metrics.db")
+    p.add_argument("--tool", help="Tool name, e.g. ssl_cert_check")
+    p.add_argument("--payer", help="Payer address (exact, case-insensitive)")
+    p.add_argument("--status", choices=["settled", "failed", "challenge-only"], help="Payment status")
+    p.add_argument("--from", dest="date_from", help="Start time (YYYY-MM-DD or YYYY-MM-DDTHH:MM, America/Chicago)")
+    p.add_argument("--to", dest="date_to", help="End time (YYYY-MM-DD inclusive, or YYYY-MM-DDTHH:MM)")
+    p.add_argument("--limit", type=int, default=50, help="Max rows (default 50)")
+    p.add_argument("--id", type=int, help="Fetch a single row by id")
+    p.add_argument("--schema", action="store_true", help="Print the SQL schema, indexes, and views")
+    p.add_argument("--counts", action="store_true", help="Print counts by status")
+    args = p.parse_args()
+
+    db_path = Path(args.db)
+    if not db_path.is_file():
+        print(f"Database not found: {db_path}", file=sys.stderr)
+        return 1
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+
+    if args.schema:
+        print(f"-- {db_path}")
+        for row in conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name LIKE '%x402_payments%' ORDER BY type, name"
+        ):
+            print(f"\n-- {row['type']} {row['name']}")
+            print(row["sql"] or "")
+        print(
+            """
+-- Example queries
+SELECT * FROM v_x402_payments WHERE status = 'settled' ORDER BY ts DESC LIMIT 50;
+SELECT * FROM x402_payments WHERE tool = 'ssl_cert_check' AND ts >= 1760000000000;
+SELECT * FROM x402_payments WHERE payer = '0x...' COLLATE NOCASE;
+SELECT status, COUNT(*) FROM x402_payments GROUP BY status;
+"""
+        )
+        return 0
+
+    if args.counts:
+        print("status            count")
+        for row in conn.execute("SELECT status, COUNT(*) AS n FROM x402_payments GROUP BY status ORDER BY n DESC"):
+            print(f"{row['status']:<16}  {row['n']}")
+        total = conn.execute("SELECT COUNT(*) FROM x402_payments").fetchone()[0]
+        print(f"{'total':<16}  {total}")
+        return 0
+
+    where = []
+    params: list = []
+    if args.id is not None:
+        where.append("id = ?")
+        params.append(args.id)
+    if args.tool:
+        where.append("tool = ?")
+        params.append(args.tool)
+    if args.payer:
+        where.append("payer = ? COLLATE NOCASE")
+        params.append(args.payer)
+    if args.status:
+        where.append("status = ?")
+        params.append(args.status)
+    if args.date_from:
+        where.append("ts >= ?")
+        params.append(parse_when(args.date_from))
+    if args.date_to:
+        where.append("ts <= ?")
+        params.append(end_of_day(parse_when(args.date_to), args.date_to))
+    sql = "SELECT * FROM v_x402_payments"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY ts DESC, id DESC LIMIT ?"
+    params.append(max(1, args.limit))
+    rows = list(conn.execute(sql, params))
+    if not rows:
+        print("No matching payment records.")
+        return 0
+
+    headers = ["id", "ts_cst", "tool", "status", "amount_usdc", "payer", "tx_hash", "reason"]
+    out = []
+    for r in rows:
+        out.append(
+            {
+                "id": str(r["id"]),
+                "ts_cst": fmt_ts(r["ts"]),
+                "tool": r["tool"] or "",
+                "status": r["status"] or "",
+                "amount_usdc": r["amount_usdc"] or "",
+                "payer": r["payer"] or "",
+                "tx_hash": r["tx_hash"] or "",
+                "reason": r["reason"] or "",
+            }
+        )
+    widths = {h: max(len(h), max(len(row[h]) for row in out)) for h in headers}
+    # cap very wide columns for display
+    for h in ("payer", "tx_hash", "reason"):
+        widths[h] = min(widths[h], 66)
+    def clip(s, w):
+        return s if len(s) <= w else s[: w - 3] + "..."
+    print("  ".join(h.ljust(widths[h]) for h in headers))
+    print("  ".join("-" * widths[h] for h in headers))
+    for row in out:
+        print("  ".join(clip(row[h], widths[h]).ljust(widths[h]) for h in headers))
+    print(f"\n{len(out)} row(s). Times are America/Chicago. Use --schema for SQL.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
