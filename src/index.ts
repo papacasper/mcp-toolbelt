@@ -11,6 +11,8 @@ import { installFetchGuard } from "./tools/ssrf-guard";
 import { readStoredFile } from "./tools/files";
 import { chargeKey, refundKey, creditsForPrice, periodResetsAt, CHECKOUT_LINKS } from "./apikeys";
 
+// SSRF guard (src/tools/ssrf-guard.ts): refuse loopback, RFC1918, link-local,
+// and IPv6 equivalents before any tool can fetch, including redirect hops.
 installFetchGuard();
 assertToolMeta(tools);
 
@@ -114,11 +116,11 @@ function customerKeyFrom(c: any): string | null {
 }
 
 function keyFailureNote(reason: string, row?: any, needed?: number) {
-  const upgrade = CHECKOUT_LINKS.pro;
+  const upgrade = CHECKOUT_LINKS.p30;
   const messages: Record<string, string> = {
     invalid: "API key not recognised. Falling back to x402 pay-per-call.",
-    disabled: "API key is disabled (subscription ended). Falling back to x402 pay-per-call. Resubscribe: " + CHECKOUT_LINKS.starter,
-    over_quota: `Not enough monthly API credits left for this call (needs ${needed ?? "?"}, ${row ? Math.max(0, row.monthly_credits - row.used_credits) : "?"} of ${row?.monthly_credits ?? "?"} left); credits reset ${row ? new Date(periodResetsAt(row)).toISOString() : "next period"}. Falling back to x402 pay-per-call. Upgrade to Pro (10,000 credits/mo): ${upgrade}`,
+    disabled: "API key is disabled (subscription ended). Falling back to x402 pay-per-call. Resubscribe: https://papacasper.com/mcp-docs#api-key",
+    over_quota: `Not enough monthly API credits left for this call (needs ${needed ?? "?"}, ${row ? Math.max(0, row.monthly_credits - row.used_credits) : "?"} of ${row?.monthly_credits ?? "?"} left); credits reset ${row ? new Date(periodResetsAt(row)).toISOString() : "next period"}. Falling back to x402 pay-per-call. Upgrade for more credits (up to $30/mo, 10,000 credits): ${upgrade}`,
   };
   return { error: reason, message: messages[reason] ?? reason, plans: CHECKOUT_LINKS, docs: "https://papacasper.com/mcp-docs#api-key" };
 }
@@ -137,6 +139,7 @@ async function runWithKey(c: any, key: string, name: string, args: any) {
   } catch (err: any) {
     refundKey(charge.row.id, credits);
     c.header("X-API-Credits-Remaining", String(charge.remaining + credits));
+    c.header("X-API-Credits-Charged", "0");
     logCall({ tool: name, transport: "key" as any, success: false, durationMs: Date.now() - started, error: err?.message ?? String(err) });
     return { ok: true as const, error: err?.message ?? String(err) };
   }
@@ -352,11 +355,11 @@ app.post("/", async (c) => {
               name: "mcp-toolbelt",
               title: "PapaCasper MCP Toolbelt",
               version: "1.4.0",
-              description: "39 website, DNS, SEO, SSL, mail, and validation check tools for agents. Pay per call with x402 USDC on Base, or use a card-paid API-key plan.",
+              description: "39 website, SEO, DNS, SSL, mail, and validation tools for agents. Card API key from $5/mo (Polar) or x402 per call.",
               websiteUrl: "https://papacasper.com/mcp-docs",
               icons: [{ src: "https://papacasper.com/avatar.jpg", mimeType: "image/jpeg", sizes: ["176x176"] }],
             },
-            instructions: `${Object.keys(tools).length} DNS, SEO, SSL, security, WHOIS, mail, screenshot/PDF, validation, conversion, and archive tools.`+" tools/list is free. tools/call is paid either per call via x402 (USDC on Base, no account) or with a card-paid API key sent as `Authorization: Bearer mcptb_...` or `x-api-key`: Starter $9/mo 2,000 credits https://buy.polar.sh/polar_cl_ohAX5VD8UYJGDHAjfP8Y5jowuK2nRQu0jb2XU3c9PBm ; Pro $29/mo 10,000 credits https://buy.polar.sh/polar_cl_NSE3CdNGwKv97h1v4Koj5mQqMt0ow8CR8oJdR19py6p ; docs https://papacasper.com/mcp-docs#api-key",
+            instructions: `${Object.keys(tools).length} DNS, SEO, SSL, security, WHOIS, mail, screenshot/PDF, validation, conversion, and archive tools.`+" tools/list is free. tools/call is paid with a card-paid API key sent as `Authorization: Bearer mcptb_...` or `x-api-key` (Polar monthly plans: $5/mo 1,000 credits https://buy.polar.sh/polar_cl_nunCVJluXu1grv4h2pt5NB1Derzkdiw6s3qYU3iS1Ae ; $10/mo 2,200 https://buy.polar.sh/polar_cl_oyA1KU8zYS8atnmoKtZTbhUZbuAt4zcauOmUc07NXBZ ; $15/mo 3,500 https://buy.polar.sh/polar_cl_uJQLZgUQxMloe4NbK5UqgGAdGkF7pEN4JRxKZ0WYAOl ; $20/mo 5,000 https://buy.polar.sh/polar_cl_R3x91fcShKWDRdbqMii4ojJjap8ANfRZG3xIw38poeh ; $25/mo 7,000 https://buy.polar.sh/polar_cl_G388deH07nYgqR78jdNgh9wEVm74xNf5VgaQI05abPc ; $30/mo 10,000 credits https://buy.polar.sh/polar_cl_K7EQzxExXXKxuiG8vKs3sHMeEXBVMtIaKqRUj2l622q) or per call via x402 (USDC on Base, no account). Docs: https://papacasper.com/mcp-docs#api-key",
           })
         );
 

@@ -1,7 +1,7 @@
 import { promises as dns } from "node:dns";
 import { connect as netConnect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
-import { assertPublicHost } from "./ssrf-guard";
+import { assertPublicHost, pinnedLookup } from "./ssrf-guard";
 
 const EMAIL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
@@ -101,8 +101,8 @@ function readSmtpLines(socket: any, timeoutMs = 10000): Promise<SmtpLine[]> {
   });
 }
 
-async function probeSmtp(host: string, port: number) {
-  const socket: any = netConnect({ host, port, timeout: 10000 });
+async function probeSmtp(host: string, port: number, addresses: string[]) {
+  const socket: any = netConnect({ host, port, timeout: 10000, lookup: pinnedLookup(addresses) });
   socket.setEncoding("utf8");
   await new Promise<void>((resolve, reject) => {
     socket.once("connect", resolve);
@@ -222,16 +222,16 @@ export const tools = {
       // Probe the given host first; if it refuses and it's a domain with MX records,
       // the catch below retries against its first MX host.
       const target = cleanHost;
-      await assertPublicHost(target);
+      const addresses = await assertPublicHost(target);
 
-      const result = await probeSmtp(target, smtpPort).catch(async (e: any) => {
+      const result = await probeSmtp(target, smtpPort, addresses).catch(async (e: any) => {
         // Fallback: if connecting to the given host failed and it's a domain with MX, try the first MX host.
         try {
           const mx = await dns.resolveMx(cleanHost);
           const first = mx.sort((a, b) => a.priority - b.priority)[0]?.exchange?.toLowerCase();
           if (first && first !== cleanHost) {
-            await assertPublicHost(first);
-            const via = await probeSmtp(first, smtpPort);
+            const mxAddresses = await assertPublicHost(first);
+            const via = await probeSmtp(first, smtpPort, mxAddresses);
             return { ...via, requestedHost: cleanHost, probedViaMx: first };
           }
         } catch {}
