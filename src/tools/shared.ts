@@ -1,10 +1,11 @@
 import { connect as netConnect } from "node:net";
-import { assertPublicHost } from "./ssrf-guard";
+import { assertPublicHost, pinnedLookup } from "./ssrf-guard";
 
 export async function whoisQuery(server: string, query: string, timeoutMs = 6000): Promise<string> {
-  await assertPublicHost(server);
+  const addresses = await assertPublicHost(server);
+  const lookup = pinnedLookup(addresses);
   return new Promise((resolve, reject) => {
-    const socket = netConnect({ host: server, port: 43, timeout: timeoutMs });
+    const socket = netConnect({ host: server, port: 43, timeout: timeoutMs, lookup });
     let data = "";
     socket.on("connect", () => socket.write(query + "\r\n"));
     socket.on("data", (chunk) => (data += chunk.toString("utf8")));

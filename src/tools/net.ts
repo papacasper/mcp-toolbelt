@@ -2,10 +2,10 @@ import { connect as tlsConnect } from "node:tls";
 import { connect as netConnect } from "node:net";
 import { promises as dnsPromises } from "node:dns";
 import { mapWithConcurrency } from "./shared";
-import { assertPublicHost } from "./ssrf-guard";
+import { assertPublicHost, pinnedLookup, pinnedProxyUrl } from "./ssrf-guard";
 import { cymruAsnLookup } from "./dns";
 
-function checkCertExpiry(hostname: string, port: number, timeoutMs = 8000): Promise<{
+function checkCertExpiry(hostname: string, port: number, lookup: ReturnType<typeof pinnedLookup>, timeoutMs = 8000): Promise<{
   subject: string;
   issuer: string;
   validFrom: string;
@@ -15,7 +15,7 @@ function checkCertExpiry(hostname: string, port: number, timeoutMs = 8000): Prom
 }> {
   return new Promise((resolve, reject) => {
     const socket = tlsConnect(
-      { host: hostname, port, servername: hostname, timeout: timeoutMs },
+      { host: hostname, port, servername: hostname, timeout: timeoutMs, lookup },
       () => {
         try {
           const cert = socket.getPeerCertificate();
@@ -49,9 +49,9 @@ function checkCertExpiry(hostname: string, port: number, timeoutMs = 8000): Prom
 
 const COMMON_PORTS = [21, 22, 23, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995, 3306, 3389, 5432, 6379, 8080, 8443, 27017];
 
-function checkPort(host: string, port: number, timeoutMs = 2500): Promise<{ port: number; state: "open" | "closed" | "filtered" }> {
+function checkPort(host: string, port: number, lookup: ReturnType<typeof pinnedLookup>, timeoutMs = 2500): Promise<{ port: number; state: "open" | "closed" | "filtered" }> {
   return new Promise((resolve) => {
-    const socket = netConnect({ host, port, timeout: timeoutMs });
+    const socket = netConnect({ host, port, timeout: timeoutMs, lookup });
     const finish = (state: "open" | "closed" | "filtered") => {
       socket.destroy();
       resolve({ port, state });
@@ -62,8 +62,8 @@ function checkPort(host: string, port: number, timeoutMs = 2500): Promise<{ port
   });
 }
 
-async function scanPorts(host: string, ports: number[], timeoutMs = 2500) {
-  const results = await mapWithConcurrency(ports, 20, (port) => checkPort(host, port, timeoutMs));
+async function scanPorts(host: string, ports: number[], lookup: ReturnType<typeof pinnedLookup>, timeoutMs = 2500) {
+  const results = await mapWithConcurrency(ports, 20, (port) => checkPort(host, port, lookup, timeoutMs));
   results.sort((a, b) => a.port - b.port);
   return {
     host,
@@ -89,8 +89,8 @@ export const tools = {
     },
     async run({ hostname, port }: { hostname: string; port?: number }) {
       const cleanHost = hostname.replace(/^https?:\/\//, "").split("/")[0];
-      await assertPublicHost(cleanHost);
-      const result = await checkCertExpiry(cleanHost, port ?? 443);
+      const addresses = await assertPublicHost(cleanHost);
+      const result = await checkCertExpiry(cleanHost, port ?? 443, pinnedLookup(addresses));
       return { hostname: cleanHost, port: port ?? 443, ...result };
     },
   },
@@ -113,11 +113,12 @@ export const tools = {
     },
     async run({ host, ports }: { host: string; ports?: number[] }) {
       const cleanHost = host.replace(/^https?:\/\//, "").split("/")[0];
-      await assertPublicHost(cleanHost);
+      const addresses = await assertPublicHost(cleanHost);
+      const lookup = pinnedLookup(addresses);
       const list = (ports?.length ? ports : COMMON_PORTS)
         .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535)
         .slice(0, 100);
-      const scan = await scanPorts(cleanHost, list);
+      const scan = await scanPorts(cleanHost, list, lookup);
 
       let ips: string[] = [];
       if (/^\d{1,3}(\.\d{1,3}){3}$/.test(cleanHost)) ips = [cleanHost];
@@ -152,11 +153,14 @@ export const tools = {
       if (!/^wss?:\/\//i.test(url)) {
         return { url, connected: false, error: "URL must start with ws:// or wss://" };
       }
-      await assertPublicHost(new URL(url).hostname);
+      const wsHost = new URL(url).hostname;
+      const addresses = await assertPublicHost(wsHost);
+      // Bun's WebSocket accepts a proxy option. The proxy dials the pinned addresses.
+      const proxy = await pinnedProxyUrl(wsHost, addresses);
       const start = Date.now();
       return new Promise((resolve) => {
         let settled = false;
-        const ws = new WebSocket(url);
+        const ws = new (WebSocket as any)(url, { proxy });
         const timer = setTimeout(() => {
           if (settled) return;
           settled = true;
