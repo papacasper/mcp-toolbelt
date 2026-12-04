@@ -48,4 +48,5 @@ and return a short-lived URL, `https://papacasper.com/mcp/files/<random>.<ext>`,
 plus byte size and SHA-256. Pass `includeBase64: true` to get the bytes inline (capped at 3 MB).
 Rendering uses `chrome-headless-shell` (installed with `bunx @puppeteer/browsers install
 chrome-headless-shell@stable --path ~/.cache/puppeteer`, or set `CHROME_PATH`), max 2 concurrent
-renders, and every browser request is checked against the same private-address guard as `fetch`.
+renders, and every browser request is checked by `src/tools/ssrf-guard.ts`, the same
+private-address guard as `fetch`. See `SECURITY.md`.

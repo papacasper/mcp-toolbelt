@@ -1,11 +1,12 @@
 // Headless-browser rendering tools: website_screenshot and html_to_pdf.
-// Deterministic rendering only (no AI). Every request the page makes (navigation, redirects,
-// subresources) is checked with assertPublicHost, so a public URL can't make the browser reach
-// the host's own network or cloud metadata. WebSockets, downloads, and service workers are blocked.
+// Deterministic rendering only (no AI). Chromium is launched with the proxy from
+// src/tools/ssrf-guard.ts, so navigations, redirects, and subresources are pinned
+// to a public address. Request interception applies the same check and records
+// what was blocked. WebSockets, downloads, and service workers are blocked.
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { assertPublicHost } from "./ssrf-guard";
+import { assertPublicHost, chromeLaunchSecurityArgs } from "./ssrf-guard";
 import { storeFile } from "./files";
 
 const NAV_TIMEOUT_MS = 25_000;
@@ -58,7 +59,7 @@ function clampInt(v: unknown, def: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-async function guardPage(page: Page, blocked: string[]) {
+export async function guardPage(page: Page, blocked: string[]) {
   const hostOk = new Map<string, boolean>();
   await page.setRequestInterception(true);
   await page.setBypassServiceWorker(true);
@@ -87,29 +88,34 @@ async function guardPage(page: Page, blocked: string[]) {
   });
 }
 
+export async function openGuardedBrowser(): Promise<Browser> {
+  const securityArgs = await chromeLaunchSecurityArgs();
+  return puppeteer.launch({
+    executablePath: findChrome(),
+    headless: true,
+    args: [
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--no-first-run",
+      "--disable-extensions",
+      "--disable-background-networking",
+      "--disable-sync",
+      "--disable-default-apps",
+      "--mute-audio",
+      "--hide-scrollbars",
+      "--js-flags=--max-old-space-size=256",
+      ...securityArgs,
+    ],
+    timeout: 15_000,
+  });
+}
+
 async function withBrowser<T>(fn: (browser: Browser) => Promise<T>): Promise<T> {
   await acquire();
   let browser: Browser | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    browser = await puppeteer.launch({
-      executablePath: findChrome(),
-      headless: true,
-      args: [
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-extensions",
-        "--disable-background-networking",
-        "--disable-sync",
-        "--disable-default-apps",
-        "--mute-audio",
-        "--hide-scrollbars",
-        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-        "--js-flags=--max-old-space-size=256",
-      ],
-      timeout: 15_000,
-    });
+    browser = await openGuardedBrowser();
     const b = browser;
     return await Promise.race([
       fn(b),

@@ -11,6 +11,8 @@ import { installFetchGuard } from "./tools/ssrf-guard";
 import { readStoredFile } from "./tools/files";
 import { chargeKey, refundKey, creditsForPrice, periodResetsAt, CHECKOUT_LINKS } from "./apikeys";
 
+// SSRF guard (src/tools/ssrf-guard.ts): refuse loopback, RFC1918, link-local,
+// and IPv6 equivalents before any tool can fetch, including redirect hops.
 installFetchGuard();
 assertToolMeta(tools);
 
