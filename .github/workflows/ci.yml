@@ -45,6 +45,14 @@ jobs:
           chrome-version: stable
           install-dependencies: true
 
+      # Ubuntu 24.04+ sets kernel.apparmor_restrict_unprivileged_userns=1.
+      # Chrome for Testing is not covered by Ubuntu's /opt/google/chrome
+      # profile, so its sandbox cannot create a user namespace and it exits
+      # with "No usable sandbox!". This runner is ephemeral. Clearing the
+      # sysctl lets Chrome keep its sandbox. Do not pass --no-sandbox.
+      - name: Allow Chrome's user-namespace sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Test
         env:
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
