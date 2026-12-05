@@ -1,0 +1,59 @@
+# Typecheck is omitted. `bunx tsc --noEmit` fails on existing errors in
+# src/index.ts, src/tools/convert.ts, src/tools/dns.ts, src/tools/net.ts,
+# src/tools/render.ts, and src/tools/ssrf-guard.ts. A tsconfig change does
+# not clear them, so CI does not pretend to typecheck.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # ssrf-guard.test.ts launches Chrome through openGuardedBrowser().
+      # Hosted runners do not ship a browser, and findChrome() only honors
+      # CHROME_PATH or the puppeteer cache. Install Chrome and point the
+      # suite at that binary. The tests bind local addresses only.
+      - name: Install Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@v2.2.0
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
+      # Ubuntu 24.04+ sets kernel.apparmor_restrict_unprivileged_userns=1.
+      # Chrome for Testing is not covered by Ubuntu's /opt/google/chrome
+      # profile, so its sandbox cannot create a user namespace and it exits
+      # with "No usable sandbox!". This runner is ephemeral. Clearing the
+      # sysctl lets Chrome keep its sandbox. Do not pass --no-sandbox.
+      - name: Allow Chrome's user-namespace sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Test
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: bun test
