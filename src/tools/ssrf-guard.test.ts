@@ -123,7 +123,15 @@ beforeAll(async () => {
       else cb(null, address, 4);
       return;
     }
-    return origLookup.call(dns, hostname, options as never, callback as never);
+    // dns.lookup is overloaded, so .call is typed from the 2-arg form. The
+    // saved function still accepts (hostname, options, callback) at runtime.
+    const passthrough = origLookup as (
+      this: typeof dns,
+      hostname: string,
+      options: unknown,
+      callback: unknown,
+    ) => void;
+    return passthrough.call(dns, hostname, options, callback);
   }) as typeof dns.lookup;
 
   for (const host of [PUBLIC, ...SECRET_HOSTS]) await ensureHost(host);

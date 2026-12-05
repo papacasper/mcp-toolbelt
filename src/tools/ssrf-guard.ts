@@ -50,14 +50,23 @@ blocked.addSubnet("2001:0::", 32, "ipv6"); // Teredo tunnel (can embed a private
 
 type Lookup = (hostname: string, options?: { all?: boolean; verbatim?: boolean }) => Promise<unknown>;
 
-let resolveHost: Lookup = (hostname, options) => nodeLookup(hostname, options);
+// node:dns lookup rejects a missing options argument in its types. Passing
+// `undefined` through is the same call the production path never makes
+// (assertPublicHost always passes { all: true, verbatim: true }); omit it
+// only so the default resolver matches the no-options overload.
+function defaultLookup(hostname: string, options?: { all?: boolean; verbatim?: boolean }) {
+  if (options === undefined) return nodeLookup(hostname);
+  return nodeLookup(hostname, options);
+}
+
+let resolveHost: Lookup = defaultLookup;
 
 /**
  * Test-only. Production always uses node:dns. Pass null to restore it.
  * Not called by any tool.
  */
 export function _setHostResolverForTests(fn: Lookup | null): void {
-  resolveHost = fn ?? ((hostname, options) => nodeLookup(hostname, options));
+  resolveHost = fn ?? defaultLookup;
 }
 
 function v4FromHextets(hi: number, lo: number): string {

@@ -12,7 +12,9 @@ type RecordType = "A" | "AAAA" | "MX" | "TXT" | "NS" | "CNAME";
 
 function resolveWith(server: string, domain: string, type: RecordType): Promise<string[]> {
   return new Promise((resolve) => {
-    const resolver = new Resolver();
+    // Bun's Resolver has no setTimeout (the optional call was a no-op). The
+    // intersection keeps the call if a runtime ever adds the Node method.
+    const resolver = new Resolver() as Resolver & { setTimeout?: (timeout: number) => void };
     resolver.setServers([server]);
     resolver.setTimeout?.(5000);
     const cb = (err: any, records: any) => {
@@ -564,7 +566,7 @@ export const tools = {
           signal: AbortSignal.timeout(25000),
         });
         if (res.ok) {
-          const data: any[] = await res.json();
+          const data = await res.json() as Array<{ name_value?: unknown; common_name?: unknown }>;
           for (const entry of data) {
             for (const field of [entry.name_value, entry.common_name]) {
               if (!field) continue;
@@ -586,7 +588,7 @@ export const tools = {
           { headers: { "User-Agent": "mcp-toolbelt/1.0 (+https://papacasper.com/mcp)" }, signal: AbortSignal.timeout(25000) }
         );
         if (!res.ok) throw new Error(`Certificate Transparency lookup failed (crt.sh unreachable, Cert Spotter returned ${res.status})`);
-        const data: any[] = await res.json();
+        const data = await res.json() as Array<{ dns_names?: Iterable<unknown> }>;
         for (const entry of data) {
           for (const n of entry.dns_names ?? []) {
             const name = String(n).toLowerCase().replace(/^\*\./, "");
