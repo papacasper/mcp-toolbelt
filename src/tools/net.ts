@@ -6,8 +6,9 @@ import { assertPublicHost, pinnedLookup, pinnedProxyUrl } from "./ssrf-guard";
 import { cymruAsnLookup } from "./dns";
 
 function checkCertExpiry(hostname: string, port: number, lookup: ReturnType<typeof pinnedLookup>, timeoutMs = 8000): Promise<{
-  subject: string;
-  issuer: string;
+  // X.509 CN may repeat, so Node types it as string | string[]. The value is returned as read.
+  subject: string | string[];
+  issuer: string | string[];
   validFrom: string;
   validTo: string;
   daysRemaining: number;
