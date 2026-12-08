@@ -188,13 +188,15 @@ async function resizeImage(args: { url: string; width?: number; height?: number;
   const background = typeof args.background === "string" && /^#?[0-9a-f]{6}$/i.test(args.background) ? `#${args.background.replace(/^#/, "")}` : "#ffffff";
 
   const src = await fetchCapped(url, MAX_IMAGE_INPUT_BYTES, "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8");
-  let meta: sharp.Metadata;
+  let meta: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
   try {
     meta = await sharp(src.body, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" }).metadata();
   } catch (e: any) {
     throw new Error(`Source is not a supported image (${src.contentType || "unknown type"}): ${e?.message ?? e}`);
   }
-  const inFormat = meta.format ?? "unknown";
+  // Widen so "jpg" / "avif" stay reachable checks. sharp's format union does not
+  // list every string metadata() can return, and those comparisons must stay.
+  const inFormat: string = meta.format ?? "unknown";
   let outFormat = (FORMATS as readonly string[]).includes(args.format ?? "") ? (args.format as (typeof FORMATS)[number]) : null;
   if (!outFormat) outFormat = inFormat === "jpeg" || inFormat === "jpg" ? "jpeg" : inFormat === "webp" ? "webp" : inFormat === "avif" || inFormat === "heif" ? "avif" : "png";
 
