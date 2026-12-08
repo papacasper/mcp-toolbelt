@@ -90,6 +90,20 @@ function exampleValue(prop: string, schema: any): unknown {
     default: return "example.com";
   }
 }
+// Object spread of a JSON value. null and undefined copy nothing; objects
+// (including arrays) copy their own enumerable properties; other primitives
+// go through ToObject, matching `{...value}`.
+function spreadable(value: unknown): object {
+  if (value == null) return {};
+  if (typeof value === "object") return value;
+  return Object(value);
+}
+
+function jsonError(value: unknown): unknown {
+  if (value !== null && typeof value === "object" && "error" in value) return value.error;
+  return undefined;
+}
+
 function exampleInput(def: any): Record<string, unknown> {
   const schema = def?.inputSchema ?? {};
   const props = schema.properties ?? {};
@@ -147,26 +161,33 @@ async function runWithKey(c: any, key: string, name: string, args: any) {
 
 if (X402_PAY_TO) {
   const perToolRoutes = Object.fromEntries(
-    Object.entries(tools).map(([name, def]) => [
-      `/pay/${name}`,
-      {
-        accepts: {
-          scheme: "exact",
-          payTo: X402_PAY_TO,
-          price: (def as any).price ?? X402_PRICE,
-          network: X402_NETWORK as any,
+    Object.entries(tools).map(([name, def]) => {
+      // DeclareDiscoveryExtensionInput omits `method` (enrichDeclaration fills it
+      // later), but createBodyDiscoveryExtension copies a provided method into
+      // info.input.method. A variable keeps POST in the served bazaar document;
+      // a fresh object literal is rejected as an excess property.
+      const discovery = {
+        method: "POST" as const,
+        bodyType: "json" as const,
+        input: exampleInput(def),
+        inputSchema: (def as { inputSchema?: Record<string, unknown> }).inputSchema,
+      };
+      return [
+        `/pay/${name}`,
+        {
+          accepts: {
+            scheme: "exact",
+            payTo: X402_PAY_TO,
+            price: (def as any).price ?? X402_PRICE,
+            network: X402_NETWORK as any,
+          },
+          resource: `${X402_PUBLIC_BASE_URL}/pay/${name}`,
+          description: (def as any).description ?? "",
+          mimeType: "application/json",
+          extensions: declareDiscoveryExtension(discovery),
         },
-        resource: `${X402_PUBLIC_BASE_URL}/pay/${name}`,
-        description: (def as any).description ?? "",
-        mimeType: "application/json",
-        extensions: declareDiscoveryExtension({
-          method: "POST",
-          bodyType: "json",
-          input: exampleInput(def),
-          inputSchema: (def as any).inputSchema,
-        }),
-      },
-    ])
+      ];
+    })
   );
 
   // Outermost /pay/* middleware: runs after the x402 middleware below has settled the payment,
@@ -191,7 +212,7 @@ if (X402_PAY_TO) {
         try {
           const body = await c.res.clone().json();
           const headers = new Headers(c.res.headers);
-          c.res = new Response(JSON.stringify({ ...body, apiKey: r.note }), { status: 402, headers });
+          c.res = new Response(JSON.stringify({ ...spreadable(body), apiKey: r.note }), { status: 402, headers });
         } catch {}
       }
       return;
@@ -334,11 +355,11 @@ app.post("/", async (c) => {
         const paymentRequiredHeader = payResponse.headers.get("payment-required");
         if (paymentRequiredHeader) c.header("payment-required", paymentRequiredHeader);
         const challenge = await payResponse.json().catch(() => ({}));
-        return c.json(apiKeyNote ? { ...challenge, apiKey: apiKeyNote } : challenge, 402);
+        return c.json(apiKeyNote ? { ...spreadable(challenge), apiKey: apiKeyNote } : challenge, 402);
       }
       const output = await payResponse.json();
       if (!payResponse.ok) {
-        return c.json(rpcResult(id, { content: [{ type: "text", text: `Error: ${output?.error ?? "payment failed"}` }], isError: true }));
+        return c.json(rpcResult(id, { content: [{ type: "text", text: `Error: ${jsonError(output) ?? "payment failed"}` }], isError: true }));
       }
       return c.json(rpcResult(id, { content: [{ type: "text", text: JSON.stringify(output, null, 2) }], isError: false }));
     }
