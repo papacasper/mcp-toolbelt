@@ -133,6 +133,13 @@ export function lookupKey(rawKey: string): KeyRow | null {
   return row.status === "active" ? rollPeriod(row) : row;
 }
 
+// Same as lookupKey, by row id (OAuth tokens point at the row, so key rotation keeps them valid).
+export function lookupKeyById(id: number): KeyRow | null {
+  const row = db().query<KeyRow, [number]>("SELECT * FROM api_keys WHERE id = ?").get(id);
+  if (!row) return null;
+  return row.status === "active" ? rollPeriod(row) : row;
+}
+
 export type ChargeResult =
   | { ok: true; row: KeyRow; credits: number; remaining: number }
   | { ok: false; reason: "invalid" | "disabled" | "over_quota"; row?: KeyRow; credits: number };
@@ -140,7 +147,10 @@ export type ChargeResult =
 // Atomically reserve credits for one call. Returns ok=false if the key is unknown,
 // disabled, or would exceed its monthly quota.
 export function chargeKey(rawKey: string, credits: number): ChargeResult {
-  const row = lookupKey(rawKey);
+  return chargeRow(lookupKey(rawKey), credits);
+}
+
+export function chargeRow(row: KeyRow | null, credits: number): ChargeResult {
   if (!row) return { ok: false, reason: "invalid", credits };
   if (row.status !== "active") return { ok: false, reason: "disabled", row, credits };
   const res = db().query(

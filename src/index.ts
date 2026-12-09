@@ -9,7 +9,8 @@ import { logCall, decodePaymentResponseHeader, getStats, paymentResponseHeaderFr
 import { dashboardHtml } from "./dashboard";
 import { installFetchGuard } from "./tools/ssrf-guard";
 import { readStoredFile } from "./tools/files";
-import { chargeKey, refundKey, creditsForPrice, periodResetsAt, CHECKOUT_LINKS } from "./apikeys";
+import { chargeKey, chargeRow, refundKey, creditsForPrice, periodResetsAt, CHECKOUT_LINKS, type KeyRow } from "./apikeys";
+import { oauthRoutes, authenticate, wwwAuthenticate } from "./oauth";
 
 // SSRF guard (src/tools/ssrf-guard.ts): refuse loopback, RFC1918, link-local,
 // and IPv6 equivalents before any tool can fetch, including redirect hops.
@@ -139,9 +140,9 @@ function keyFailureNote(reason: string, row?: any, needed?: number) {
   return { error: reason, message: messages[reason] ?? reason, plans: CHECKOUT_LINKS, docs: "https://papacasper.com/mcp-docs#api-key" };
 }
 
-async function runWithKey(c: any, key: string, name: string, args: any) {
+async function runWithKey(c: any, key: string | KeyRow, name: string, args: any) {
   const credits = creditsForPrice((tools as any)[name]?.price ?? X402_PRICE);
-  const charge = chargeKey(key, credits);
+  const charge = typeof key === "string" ? chargeKey(key, credits) : chargeRow(key, credits);
   if (!charge.ok) return { ok: false as const, note: keyFailureNote(charge.reason, charge.row, credits) };
   const started = Date.now();
   c.header("X-API-Credits-Remaining", String(charge.remaining));
@@ -428,6 +429,83 @@ app.post("/", async (c) => {
     }
   } catch (err: any) {
     return c.json(rpcError(id, -32603, `Internal error: ${err?.message ?? String(err)}`), 500);
+  }
+});
+
+// ---- OAuth sign-in for header-less clients (claude.ai, Claude mobile) -----------------
+// Public URL https://papacasper.com/mcp/connect (nginx strips /mcp). Every request needs a
+// Bearer token: an OAuth access token from src/oauth.ts, or a raw mcptb_ key. Without one
+// the server answers 401 + WWW-Authenticate, which starts the client's OAuth flow.
+// tools/call is billed to the signed-in key; there is no x402 fallback here because these
+// clients can't pay per call.
+app.route("/", oauthRoutes);
+
+const CONNECT_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+function connectKeyProblem(reason: string, row?: KeyRow, needed?: number): string {
+  if (reason === "disabled") return "Your MCP Toolbelt subscription has ended, so this connection can't run tools. Resubscribe at https://papacasper.com/mcp-docs#api-key, then reconnect.";
+  if (reason === "over_quota") {
+    const left = row ? Math.max(0, row.monthly_credits - row.used_credits) : "?";
+    const reset = row ? new Date(periodResetsAt(row)).toISOString().slice(0, 10) : "next period";
+    return `Not enough monthly credits for this call (needs ${needed ?? "?"}, ${left} of ${row?.monthly_credits ?? "?"} left; resets ${reset}). Upgrade for more credits: ${CHECKOUT_LINKS.p30}`;
+  }
+  return "API key not recognised. Reconnect MCP Toolbelt to sign in again.";
+}
+
+app.on(["GET", "DELETE"], "/connect", (c) => {
+  c.header("Allow", "POST");
+  return c.json({ error: "method not allowed; send JSON-RPC with POST" }, 405);
+});
+
+app.post("/connect", async (c) => {
+  const auth = authenticate(c);
+  if (!auth.row) {
+    c.header("WWW-Authenticate", wwwAuthenticate(auth.presented));
+    return c.json({ error: auth.presented ? "invalid_token" : "unauthorized", message: "Sign in to MCP Toolbelt to use this endpoint." }, 401);
+  }
+  const row = auth.row;
+  let body: any;
+  try { body = await c.req.json(); } catch { return c.json(rpcError(null, -32700, "Parse error"), 400); }
+  const { id, method, params } = body ?? {};
+
+  if (typeof method === "string" && method.startsWith("notifications/")) return c.body(null, 202);
+
+  switch (method) {
+    case "initialize": {
+      const asked = params?.protocolVersion;
+      const protocolVersion = CONNECT_PROTOCOLS.includes(asked) ? asked : CONNECT_PROTOCOLS[0];
+      return c.json(rpcResult(id, {
+        protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: {
+          name: "mcp-toolbelt",
+          title: "PapaCasper MCP Toolbelt",
+          version: "1.5.0",
+          description: "39 website, SEO, DNS, SSL, mail, and validation tools for agents, billed to your MCP Toolbelt subscription.",
+          websiteUrl: "https://papacasper.com/mcp-docs",
+          icons: [{ src: "https://papacasper.com/avatar.jpg", mimeType: "image/jpeg", sizes: ["176x176"] }],
+        },
+        instructions: `${Object.keys(tools).length} DNS, SEO, SSL, security, WHOIS, mail, screenshot/PDF, validation, conversion, and archive tools. Calls are billed to the signed-in MCP Toolbelt subscription (credits per call vary by tool).`,
+      }));
+    }
+    case "ping":
+      return c.json(rpcResult(id, {}));
+    case "tools/list":
+      return c.json(rpcResult(id, { tools: toolList() }));
+    case "tools/call": {
+      const name = params?.name as string | undefined;
+      if (!name || !(name in tools)) return c.json(rpcError(id, -32602, `Unknown tool: ${name}`));
+      const r = await runWithKey(c, row, name, params?.arguments ?? {});
+      if (!r.ok) {
+        const credits = creditsForPrice((tools as any)[name]?.price ?? X402_PRICE);
+        c.header("X-API-Key-Status", r.note.error);
+        return c.json(rpcResult(id, { content: [{ type: "text", text: connectKeyProblem(r.note.error, row, credits) }], isError: true }));
+      }
+      if ("error" in r && r.error) return c.json(rpcResult(id, { content: [{ type: "text", text: `Error: ${r.error}` }], isError: true }));
+      return c.json(rpcResult(id, { content: [{ type: "text", text: JSON.stringify((r as any).output, null, 2) }], isError: false }));
+    }
+    default:
+      return c.json(rpcError(id, -32601, `Method not found: ${method}`));
   }
 });
 
