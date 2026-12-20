@@ -6,6 +6,8 @@ is paid one of two ways:
 
 [![MCP Toolbelt - Listed on Claude AI Directory](https://www.claudeai.directory/badge/mcp-toolbelt)](https://www.claudeai.directory/launches/mcp-toolbelt)
 [![mcp-toolbelt MCP connector](https://glama.ai/mcp/connectors/com.papacasper/mcp-toolbelt/badges/score.svg)](https://glama.ai/mcp/connectors/com.papacasper/mcp-toolbelt)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-papacasper-mcp-toolbelt-112b69fa/badge.svg)](https://www.tensorblock.co/mcp/servers/github-papacasper-mcp-toolbelt-112b69fa)
+
 
 ## Payment options
 
